@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo Chain — a word-chain duel</title>
+<style>
+  :root {
+    --ink: #101a20;
+    --panel: #1a2833;
+    --panel-soft: #22323f;
+    --cream: #f2ead8;
+    --muted: #a9bcc4;
+    --amber: #f5b942;
+    --you: #7fd08a;
+    --echo: #e07856;
+    --line: #33454f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--cream);
+    font-family: "Trebuchet MS", Verdana, sans-serif; }
+  #app { height: 100%; display: flex; flex-direction: column; padding: 14px 20px; gap: 12px; }
+  header { display: flex; align-items: baseline; gap: 18px; border-bottom: 2px solid var(--line); padding-bottom: 8px; }
+  header h1 { margin: 0; font-size: 34px; letter-spacing: 2px; color: var(--amber); }
+  header h1 span { color: var(--cream); }
+  header .tagline { color: var(--muted); font-size: 15px; font-style: italic; }
+  #match-score { margin-left: auto; display: flex; gap: 10px; align-items: center; font-size: 17px; }
+  .pill { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; }
+  .pill b { font-size: 20px; }
+  .pill.you b { color: var(--you); }
+  .pill.echo b { color: var(--echo); }
+  #round-label { font-size: 15px; color: var(--muted); }
+  main { flex: 1; display: grid; grid-template-columns: 340px 1fr 300px; gap: 14px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-height: 0; }
+  .card h2 { margin: 0 0 10px; font-size: 15px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+  /* The chain: every word played, newest at the bottom, coloured by who played it. */
+  #chain-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; max-height: 100%;
+    display: flex; flex-direction: column; gap: 7px; }
+  #chain-list li { display: flex; justify-content: space-between; align-items: baseline;
+    background: var(--panel-soft); border-radius: 8px; padding: 8px 12px; font-size: 20px; }
+  #chain-list li .who { font-size: 12px; letter-spacing: 1px; text-transform: uppercase; }
+  #chain-list li.you .who { color: var(--you); }
+  #chain-list li.echo .who { color: var(--echo); }
+  #chain-list li.seed .who { color: var(--amber); }
+  #chain-list li .pts { color: var(--muted); font-size: 15px; }
+  /* The play panel: the letter you must answer, the key letter, the clock, the input. */
+  #play-panel { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+  #required-row { display: flex; gap: 26px; align-items: center; margin-top: 6px; }
+  .letter-box { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .letter-box .big { width: 92px; height: 92px; border-radius: 16px; display: flex; align-items: center;
+    justify-content: center; font-size: 58px; font-weight: bold; background: var(--amber); color: #20180a; }
+  .letter-box.key .big { background: var(--panel-soft); color: var(--amber); border: 2px dashed var(--amber);
+    font-size: 44px; width: 72px; height: 72px; }
+  .letter-box .cap { font-size: 13px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+  #timer-wrap { width: 100%; max-width: 460px; }
+  #timer-bar { height: 14px; background: var(--panel-soft); border-radius: 999px; overflow: hidden; }
+  #timer-fill { height: 100%; width: 100%; background: var(--you); border-radius: 999px; }
+  #timer-fill.low { background: var(--echo); }
+  #timer-text { font-size: 14px; color: var(--muted); margin-top: 4px; }
+  #turn-line { font-size: 19px; min-height: 26px; }
+  #turn-line.your-turn { color: var(--you); }
+  #turn-line.echo-turn { color: var(--echo); }
+  #word-form { display: flex; gap: 10px; width: 100%; max-width: 460px; }
+  #word-input { flex: 1; font-size: 24px; padding: 12px 14px; border-radius: 10px; border: 2px solid var(--line);
+    background: #0d1419; color: var(--cream); text-transform: lowercase; outline: none; }
+  #word-input:focus { border-color: var(--amber); }
+  button { font-family: inherit; font-size: 17px; font-weight: bold; border: none; border-radius: 10px;
+    padding: 12px 18px; cursor: pointer; background: var(--amber); color: #20180a; }
+  button.ghost { background: var(--panel-soft); color: var(--cream); border: 1px solid var(--line); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  #hint-btn { align-self: center; }
+  #feedback { font-size: 17px; min-height: 48px; margin: 0; max-width: 520px; }
+  #feedback.good { color: var(--you); }
+  #feedback.bad { color: var(--echo); }
+  #streak-line { font-size: 15px; color: var(--muted); }
+  #streak-line b { color: var(--amber); }
+  #points-line { font-size: 17px; }
+  #points-line .you { color: var(--you); font-weight: bold; }
+  #points-line .echo { color: var(--echo); font-weight: bold; }
+  /* How to play, always on screen beside the board. */
+  #howto ol { margin: 0; padding-left: 20px; font-size: 15.5px; line-height: 1.55; color: var(--cream); }
+  #howto li { margin-bottom: 8px; }
+  #howto li b { color: var(--amber); }
+  #howto .controls { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px;
+    font-size: 14px; color: var(--muted); line-height: 1.6; }
+  /* Full-screen overlays: title, round end, match end. */
+  .overlay { position: fixed; inset: 0; background: rgba(10, 16, 20, 0.92); display: flex;
+    align-items: center; justify-content: center; z-index: 10; }
+  .overlay.hidden { display: none; }
+  .sheet { background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    padding: 28px 34px; max-width: 620px; width: 90%; text-align: center; }
+  .sheet h2 { margin: 0 0 6px; font-size: 40px; color: var(--amber); letter-spacing: 2px; }
+  .sheet h3 { margin: 0 0 14px; font-size: 20px; color: var(--cream); }
+  .sheet p { font-size: 17px; line-height: 1.55; color: var(--cream); }
+  .sheet .rules { text-align: left; font-size: 16.5px; line-height: 1.6; margin: 14px 0; }
+  .sheet .rules b { color: var(--amber); }
+  .sheet .big-score { font-size: 52px; font-weight: bold; margin: 8px 0; }
+  .sheet .big-score .you { color: var(--you); }
+  .sheet .big-score .echo { color: var(--echo); }
+  .sheet .stats { font-size: 16px; color: var(--muted); line-height: 1.7; margin-bottom: 16px; }
+  .sheet .stats b { color: var(--cream); }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>ECHO <span>CHAIN</span></h1>
+    <div class="tagline">a word-chain duel against Echo</div>
+    <div id="match-score">
+      <span id="round-label">Round 1 of 5</span>
+      <span class="pill you">YOU <b id="score-you">0</b></span>
+      <span class="pill echo">ECHO <b id="score-echo">0</b></span>
+    </div>
+  </header>
+  <main>
+    <section class="card" aria-label="The chain so far">
+      <h2>The chain</h2>
+      <ol id="chain-list"></ol>
+    </section>
+    <section class="card" id="play-panel" aria-label="Your turn">
+      <div id="required-row">
+        <div class="letter-box">
+          <div class="big" id="required-letter">T</div>
+          <div class="cap">your word must start with</div>
+        </div>
+        <div class="letter-box key">
+          <div class="big" id="key-letter">E</div>
+          <div class="cap">key letter: +5 bonus</div>
+        </div>
+      </div>
+      <div id="timer-wrap">
+        <div id="timer-bar"><div id="timer-fill"></div></div>
+        <div id="timer-text">20s left</div>
+      </div>
+      <div id="turn-line" class="your-turn">Your turn — type a word.</div>
+      <form id="word-form">
+        <input id="word-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+          maxlength="8" placeholder="type a word…" aria-label="Your word">
+        <button id="submit-btn" type="submit">Play it</button>
+      </form>
+      <button id="hint-btn" class="ghost" type="button">Hint (−5 pts, 3 left)</button>
+      <p id="feedback"></p>
+      <div id="streak-line"></div>
+      <div id="points-line"></div>
+    </section>
+    <aside class="card" id="howto" aria-label="How to play">
+      <h2>How to play</h2>
+      <ol>
+        <li>Each word must start with the <b>last letter</b> of the word before it.</li>
+        <li>Only <b>real words</b> from the list count, 3–8 letters, never twice in a round.</li>
+        <li>Use the <b>key letter</b> inside your word for <b>+5 bonus</b> points.</li>
+        <li>Beat the <b>clock</b>: it shrinks every round. An illegal word or a timeout loses the round.</li>
+        <li>Echo answers every word. If Echo runs out of words, <b>you take the round</b>.</li>
+        <li>First to <b>3 rounds</b> wins the match.</li>
+      </ol>
+      <div class="controls">Controls: type + <b>Enter</b> to play a word · <b>H</b> hint · <b>P</b> pause · click Play it or Hint with the mouse.</div>
+    </aside>
+  </main>
+</div>
+
+<div class="overlay" id="title-screen">
+  <div class="sheet">
+    <h2>ECHO CHAIN</h2>
+    <h3>A word-chain duel. You versus Echo — last letter wins.</h3>
+    <div class="rules">
+      <b>The twist:</b> every word must start with the last letter of the word before it — and
+      each round hides a <b>key letter</b> worth +5 whenever you smuggle it into your word.
+      Echo plays back instantly, the clock shrinks every round, and the first to 3 rounds takes the match.
+    </div>
+    <p>Best score: <b id="best-score">0</b> · Type a word, press Enter. That is the whole game — the chain does the rest.</p>
+    <button id="start-btn" type="button">Start the duel</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="round-screen">
+  <div class="sheet">
+    <h2 id="round-title">Round 1 goes to you</h2>
+    <p id="round-reason"></p>
+    <p class="big-score"><span class="you" id="round-score-you">0</span> – <span class="echo" id="round-score-echo">0</span></p>
+    <button id="next-round-btn" type="button">Next round</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="match-screen">
+  <div class="sheet">
+    <h2 id="match-title">You beat Echo!</h2>
+    <p class="big-score"><span class="you" id="match-score-you">0</span> – <span class="echo" id="match-score-echo">0</span></p>
+    <div class="stats" id="match-stats"></div>
+    <button id="again-btn" type="button">Play again</button>
+  </div>
+</div>
+
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
